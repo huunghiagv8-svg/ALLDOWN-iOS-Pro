@@ -1,0 +1,36 @@
+name: Sign Apple Shortcut (Nghia MMO ALLDOWNLOAD)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Nghia-MMO-ALLDOWNLOAD-unsigned.shortcut'
+      - '.github/workflows/sign-shortcut.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sign-shortcut:
+    name: Sign .shortcut with macOS shortcuts CLI
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Sign Shortcut with Apple shortcuts CLI (--mode anyone)
+        run: |
+          ls -la Nghia-MMO-ALLDOWNLOAD-unsigned.shortcut
+          shortcuts sign --mode anyone \
+            --input Nghia-MMO-ALLDOWNLOAD-unsigned.shortcut \
+            --output Nghia-MMO-ALLDOWNLOAD.shortcut
+          ls -la Nghia-MMO-ALLDOWNLOAD.shortcut
+          head -c 16 Nghia-MMO-ALLDOWNLOAD.shortcut | xxd
+
+      - name: Upload Signed Shortcut Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nghia-MMO-ALLDOWNLOAD-Signed-Shortcut
+          path: Nghia-MMO-ALLDOWNLOAD.shortcut
+          if-no-files-found: error
