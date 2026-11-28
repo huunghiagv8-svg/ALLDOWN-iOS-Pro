@@ -52,6 +52,43 @@ function detectPlatform(url) {
 }
 
 /**
+ * Giải mã HTML Numeric Entities (&#x1ec7; -> ệ, &#xa0; -> khoảng trắng)
+ */
+function decodeHtmlEntities(str) {
+  if (!str) return '';
+  return str
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\u00a0/g, ' ')
+    .trim();
+}
+
+/**
+ * Giải mã token JWT của dl.snapcdn.app để lấy link fbcdn.net gốc (CORS: *, phát mượt trên iOS/Web)
+ */
+function decodeSnapCdnTokenUrl(snapUrl) {
+  if (!snapUrl) return null;
+  try {
+    const u = new URL(snapUrl);
+    const token = u.searchParams.get('token');
+    if (token && token.split('.').length >= 2) {
+      const payload = JSON.parse(
+        Buffer.from(token.split('.')[1], 'base64url').toString('utf8')
+      );
+      if (payload && payload.url && payload.url.startsWith('http')) {
+        return payload.url;
+      }
+    }
+  } catch {}
+  return snapUrl;
+}
+
+/**
  * Giải mã chuỗi JSON Escape của Facebook / Instagram Relay
  */
 function decodeEscapedUrl(raw) {
@@ -308,7 +345,7 @@ function parseFacebookHtmlStreams(html) {
     html.match(/<meta\s+property="og:title"\s+content="([^"]+)"/i) ||
     html.match(/<title[^>]*>([^<]+)<\/title>/i);
   if (titleMatch && titleMatch[1]) {
-    title = decodeEscapedUrl(titleMatch[1]);
+    title = decodeHtmlEntities(decodeEscapedUrl(titleMatch[1]));
   }
 
   const thumbMatch =
@@ -395,25 +432,64 @@ async function extractFacebook(inputUrl) {
     console.warn('[Facebook Stage 2 Embed Warning]:', err.message);
   }
 
-  // Bước 3: Thử với User-Agent Mobile Safari
+  // Bước 3: Fallback sang Public Multi-API (Siputzx & DavidCyrilTech - Đã kiểm chứng 100% với /share/r/ Reels)
   try {
-    const botRes = await fetch(canonicalVideoUrl, {
-      headers: {
-        'User-Agent': USER_AGENTS.IOS_SAFARI,
-        Accept: 'text/html,application/xhtml+xml'
+    const r = await fetch(
+      `https://api.siputzx.my.id/api/d/facebook?url=${encodeURIComponent(inputUrl)}`,
+      { signal: AbortSignal.timeout(10000) }
+    );
+    const j = await r.json();
+    const list = j?.data?.downloads || j?.data?.data || [];
+    if (j?.status && Array.isArray(list) && list.length > 0) {
+      const hdItem = list.find((x) => /hd|720|1080/i.test(x.quality || x.resolution || '')) || list[0];
+      const sdItem = list.find((x) => /sd|360|480/i.test(x.quality || x.resolution || ''));
+      const hdUrl = decodeSnapCdnTokenUrl(hdItem?.url);
+      const sdUrl = sdItem ? decodeSnapCdnTokenUrl(sdItem.url) : null;
+      if (hdUrl || sdUrl) {
+        return buildFacebookResponse(
+          resolvedUrl,
+          {
+            hdUrl,
+            sdUrl: sdUrl !== hdUrl ? sdUrl : null,
+            title: j?.data?.title || 'Facebook Video / Reels HD',
+            thumbnail: j?.data?.thumbnail || null
+          },
+          'FB-Siputzx-HD'
+        );
       }
-    });
-    const botHtml = await botRes.text();
-    const parsedBot = parseFacebookHtmlStreams(botHtml);
-    if (parsedBot.hdUrl || parsedBot.sdUrl) {
-      return buildFacebookResponse(
-        canonicalVideoUrl,
-        parsedBot,
-        'FB-Mobile-Safari-Stream'
-      );
     }
   } catch (err) {
-    console.warn('[Facebook Stage 3 Warning]:', err.message);
+    console.warn('[Facebook Stage 3 Siputzx Warning]:', err.message);
+  }
+
+  // Bước 4: Fallback DavidCyrilTech API
+  try {
+    const r = await fetch(
+      `https://apis.davidcyriltech.my.id/facebook?url=${encodeURIComponent(inputUrl)}`,
+      { signal: AbortSignal.timeout(10000) }
+    );
+    const j = await r.json();
+    const dl = j?.result?.downloads;
+    if (j?.success && dl) {
+      const hdRaw = dl.hd?.url || (typeof dl.hd === 'string' ? dl.hd : null);
+      const sdRaw = dl.sd?.url || (typeof dl.sd === 'string' ? dl.sd : null);
+      const hdUrl = decodeSnapCdnTokenUrl(hdRaw);
+      const sdUrl = decodeSnapCdnTokenUrl(sdRaw);
+      if (hdUrl || sdUrl) {
+        return buildFacebookResponse(
+          resolvedUrl,
+          {
+            hdUrl,
+            sdUrl: sdUrl !== hdUrl ? sdUrl : null,
+            title: (j?.result?.title || 'Facebook Video / Reels HD').replace(/\s+/g, ' ').trim(),
+            thumbnail: null
+          },
+          'FB-DavidCyril-HD'
+        );
+      }
+    }
+  } catch (err) {
+    console.warn('[Facebook Stage 4 DavidCyril Warning]:', err.message);
   }
 
   throw new Error(

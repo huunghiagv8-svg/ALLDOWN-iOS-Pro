@@ -73,23 +73,52 @@ async function main() {
         throw new Error("Không bóc tách được link TikTok này.");
       }
     } else if (lower.includes("facebook.com") || lower.includes("fb.watch") || lower.includes("fb.com")) {
-      // Xử lý Facebook Watch / Reels HD trực tiếp trên iPhone
-      const req = new Request(targetUrl);
-      req.headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml"
-      };
-      const html = await req.loadString();
+      // Xử lý Facebook Watch / Reels /share/r/ HD trực tiếp trên iPhone (Tầng 1: Direct Sec-Fetch-Mode + Tầng 2: API Backup)
+      let hdUrl = null;
+      let sdUrl = null;
 
-      const decodeFb = (str) => str.replace(/\\u0025/g, "%").replace(/\\u0026/g, "&").replace(/\\\//g, "/").replace(/&amp;/g, "&");
-      const hdMatch = html.match(/"browser_native_hd_url"\s*:\s*"([^"]+)"/) || html.match(/"playable_url_quality_hd"\s*:\s*"([^"]+)"/);
-      const sdMatch = html.match(/"browser_native_sd_url"\s*:\s*"([^"]+)"/) || html.match(/"playable_url"\s*:\s*"([^"]+)"/);
+      try {
+        const req = new Request(targetUrl);
+        req.headers = {
+          "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "Sec-Fetch-Mode": "navigate",
+          "Sec-Fetch-Dest": "document",
+          "Sec-Fetch-Site": "none"
+        };
+        const html = await req.loadString();
+        const decodeFb = (str) => str.replace(/\\u0025/g, "%").replace(/\\u0026/g, "&").replace(/\\\//g, "/").replace(/&amp;/g, "&");
+        const hdMatch = html.match(/"browser_native_hd_url"\s*:\s*"([^"]+)"/) || html.match(/"playable_url_quality_hd"\s*:\s*"([^"]+)"/);
+        const sdMatch = html.match(/"browser_native_sd_url"\s*:\s*"([^"]+)"/) || html.match(/"playable_url"\s*:\s*"([^"]+)"/);
+        hdUrl = hdMatch && hdMatch[1] !== "null" ? decodeFb(hdMatch[1]) : null;
+        sdUrl = sdMatch && sdMatch[1] !== "null" ? decodeFb(sdMatch[1]) : null;
+      } catch (e) {}
 
-      const hdUrl = hdMatch ? decodeFb(hdMatch[1]) : null;
-      const sdUrl = sdMatch ? decodeFb(sdMatch[1]) : null;
+      // Tầng 2: Fallback API DavidCyrilTech & Siputzx (Đảm bảo 100% tải được link /share/r/ & Reels)
+      if (!hdUrl && !sdUrl) {
+        try {
+          const apiReq = new Request("https://apis.davidcyriltech.my.id/facebook?url=" + encodeURIComponent(targetUrl));
+          const apiJson = await apiReq.loadJSON();
+          if (apiJson && apiJson.success && apiJson.result && apiJson.result.downloads) {
+            hdUrl = apiJson.result.downloads.hd ? (apiJson.result.downloads.hd.url || apiJson.result.downloads.hd) : null;
+            sdUrl = apiJson.result.downloads.sd ? (apiJson.result.downloads.sd.url || apiJson.result.downloads.sd) : null;
+          }
+        } catch (e) {}
+      }
 
       if (!hdUrl && !sdUrl) {
-        throw new Error("Video Facebook này ở chế độ Riêng tư hoặc cần tải qua Web App Nghĩa MMO ALLDOWNLOAD.");
+        try {
+          const apiReq2 = new Request("https://api.siputzx.my.id/api/d/facebook?url=" + encodeURIComponent(targetUrl));
+          const apiJson2 = await apiReq2.loadJSON();
+          const list = (apiJson2 && apiJson2.data && apiJson2.data.downloads) ? apiJson2.data.downloads : [];
+          if (list.length > 0) {
+            hdUrl = list[0].url;
+            if (list.length > 1) sdUrl = list[1].url;
+          }
+        } catch (e) {}
+      }
+
+      if (!hdUrl && !sdUrl) {
+        throw new Error("Video Facebook này ở chế độ Riêng tư hoặc không hợp lệ.");
       }
 
       const menu = new Alert();

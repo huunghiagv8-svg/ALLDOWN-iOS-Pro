@@ -18,6 +18,11 @@ import android.webkit.WebViewClient;
 import android.widget.ProgressBar;
 import android.widget.Toast;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
 import androidx.appcompat.app.AppCompatActivity;
 
 public class MainActivity extends AppCompatActivity {
@@ -185,6 +190,52 @@ public class MainActivity extends AppCompatActivity {
                     Toast.makeText(context, "Lỗi tải: " + ex.getMessage(), Toast.LENGTH_LONG).show();
                 }
             }
+        }
+
+        @JavascriptInterface
+        public String fetchFacebookHtml(String targetUrl) {
+            if (targetUrl == null || !targetUrl.startsWith("http")) return "";
+            HttpURLConnection conn = null;
+            try {
+                String current = targetUrl;
+                for (int i = 0; i < 6; i++) {
+                    URL u = new URL(current);
+                    conn = (HttpURLConnection) u.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(12000);
+                    conn.setReadTimeout(12000);
+                    conn.setRequestMethod("GET");
+                    conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+                    conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+                    conn.setRequestProperty("Accept-Language", "vi-VN,vi;q=0.9,en-US;q=0.8");
+                    conn.setRequestProperty("Sec-Fetch-Dest", "document");
+                    conn.setRequestProperty("Sec-Fetch-Mode", "navigate");
+                    conn.setRequestProperty("Sec-Fetch-Site", "none");
+                    conn.setRequestProperty("Upgrade-Insecure-Requests", "1");
+
+                    int code = conn.getResponseCode();
+                    if (code >= 300 && code < 400) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (loc == null) break;
+                        current = new URL(u, loc).toString();
+                        continue;
+                    }
+                    BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        sb.append(line).append('\n');
+                        if (sb.length() > 1500000) break;
+                    }
+                    reader.close();
+                    return sb.toString();
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+            return "";
         }
 
         @JavascriptInterface

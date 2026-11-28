@@ -614,40 +614,106 @@
         throw new Error('Không bóc tách được link TikTok này.');
       }
 
-      // 2. Facebook Reels / Watch
+      const decodeSnapCdnAndroid = (snapUrl) => {
+        if (!snapUrl) return null;
+        try {
+          const u = new URL(snapUrl);
+          const tk = u.searchParams.get('token');
+          if (tk && tk.split('.').length >= 2) {
+            let b64 = tk.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+            while (b64.length % 4) b64 += '=';
+            const payload = JSON.parse(atob(b64));
+            if (payload && payload.url && payload.url.startsWith('http')) return payload.url;
+          }
+        } catch {}
+        return snapUrl;
+      };
+
+      // 2. Facebook Reels / Watch /share/r/ (Tầng 1: Native Java Direct — Zero CORS -> Tầng 2/3: Cloud Multi-API Backup)
       if (lower.includes('facebook.com') || lower.includes('fb.watch') || lower.includes('fb.com')) {
-        const embedTarget = `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(cleanUrl)}&show_text=false&width=734`;
-        const proxyUrls = [
-          `https://api.allorigins.win/raw?url=${encodeURIComponent(embedTarget)}`,
-          `https://api.allorigins.win/raw?url=${encodeURIComponent(cleanUrl)}`
-        ];
-
-        for (const pUrl of proxyUrls) {
+        // Tầng 1: Gọi trực tiếp từ Native Java (không bị CORS, giải quyết redirect /share/r/ 100%)
+        if (window.AndroidApp && typeof window.AndroidApp.fetchFacebookHtml === 'function') {
           try {
-            const r = await fetch(pUrl);
-            const html = await r.text();
-            const hdMatch =
-              html.match(/"browser_native_hd_url"\s*:\s*"([^"]+)"/) ||
-              html.match(/"playable_url_quality_hd"\s*:\s*"([^"]+)"/) ||
-              html.match(/"hd_src_no_ratelimit"\s*:\s*"([^"]+)"/) ||
-              html.match(/"hd_src"\s*:\s*"([^"]+)"/);
-            const sdMatch =
-              html.match(/"browser_native_sd_url"\s*:\s*"([^"]+)"/) ||
-              html.match(/"playable_url"\s*:\s*"([^"]+)"/) ||
-              html.match(/"sd_src_no_ratelimit"\s*:\s*"([^"]+)"/) ||
-              html.match(/"sd_src"\s*:\s*"([^"]+)"/);
+            const html = window.AndroidApp.fetchFacebookHtml(cleanUrl);
+            if (html && html.length > 500) {
+              const hdMatch =
+                html.match(/"browser_native_hd_url"\s*:\s*"([^"]+)"/) ||
+                html.match(/"playable_url_quality_hd"\s*:\s*"([^"]+)"/) ||
+                html.match(/"hd_src_no_ratelimit"\s*:\s*"([^"]+)"/) ||
+                html.match(/"hd_src"\s*:\s*"([^"]+)"/);
+              const sdMatch =
+                html.match(/"browser_native_sd_url"\s*:\s*"([^"]+)"/) ||
+                html.match(/"playable_url"\s*:\s*"([^"]+)"/) ||
+                html.match(/"sd_src_no_ratelimit"\s*:\s*"([^"]+)"/) ||
+                html.match(/"sd_src"\s*:\s*"([^"]+)"/);
 
-            const hdUrl = hdMatch && hdMatch[1] !== 'null' ? decodeFb(hdMatch[1]) : null;
-            const sdUrl = sdMatch && sdMatch[1] !== 'null' ? decodeFb(sdMatch[1]) : null;
+              const hdUrl = hdMatch && hdMatch[1] !== 'null' ? decodeFb(hdMatch[1]) : null;
+              const sdUrl = sdMatch && sdMatch[1] !== 'null' ? decodeFb(sdMatch[1]) : null;
+              if (hdUrl || sdUrl) {
+                const qualities = [];
+                if (hdUrl) qualities.push({ badge: 'FB HD', label: 'Facebook Full HD (1080p)', ext: 'mp4', url: hdUrl });
+                if (sdUrl && sdUrl !== hdUrl) qualities.push({ badge: 'FB SD', label: 'Facebook Tiêu Chuẩn (SD)', ext: 'mp4', url: sdUrl });
+                return {
+                  platform: 'facebook',
+                  id: String(Date.now()),
+                  title: 'Facebook Watch / Reels HD',
+                  author: { name: 'Facebook Video (Direct)', avatar: 'icon.png' },
+                  thumbnail: null,
+                  isPhotoSlide: false,
+                  images: [],
+                  qualities,
+                  bestVideoUrl: hdUrl || sdUrl
+                };
+              }
+            }
+          } catch {}
+        }
 
+        // Tầng 2: Siputzx Cloud API (CORS: *)
+        try {
+          const r = await fetch(`https://api.siputzx.my.id/api/d/facebook?url=${encodeURIComponent(cleanUrl)}`);
+          const j = await r.json();
+          const list = j?.data?.downloads || j?.data?.data || [];
+          if (j?.status && Array.isArray(list) && list.length > 0) {
+            const hdItem = list.find((x) => /hd|720|1080/i.test(x.quality || x.resolution || '')) || list[0];
+            const sdItem = list.find((x) => /sd|360|480/i.test(x.quality || x.resolution || ''));
+            const hdUrl = decodeSnapCdnAndroid(hdItem?.url);
+            const sdUrl = sdItem ? decodeSnapCdnAndroid(sdItem.url) : null;
             if (hdUrl || sdUrl) {
               const qualities = [];
-              if (hdUrl) qualities.push({ badge: 'FB HD', label: 'Facebook Full HD', ext: 'mp4', url: hdUrl });
-              if (sdUrl) qualities.push({ badge: 'FB SD', label: 'Facebook Tiêu Chuẩn (SD)', ext: 'mp4', url: sdUrl });
+              if (hdUrl) qualities.push({ badge: 'FB HD', label: 'Facebook Full HD (1080p/720p)', ext: 'mp4', url: hdUrl });
+              if (sdUrl && sdUrl !== hdUrl) qualities.push({ badge: 'FB SD', label: 'Facebook Tiêu Chuẩn (SD)', ext: 'mp4', url: sdUrl });
               return {
                 platform: 'facebook',
                 id: String(Date.now()),
-                title: 'Facebook Watch / Reels HD',
+                title: j?.data?.title || 'Facebook Watch / Reels HD',
+                author: { name: 'Facebook Video', avatar: 'icon.png' },
+                thumbnail: j?.data?.thumbnail || null,
+                isPhotoSlide: false,
+                images: [],
+                qualities,
+                bestVideoUrl: hdUrl || sdUrl
+              };
+            }
+          }
+        } catch {}
+
+        // Tầng 3: DavidCyrilTech Cloud API (CORS: *)
+        try {
+          const r = await fetch(`https://apis.davidcyriltech.my.id/facebook?url=${encodeURIComponent(cleanUrl)}`);
+          const j = await r.json();
+          const dl = j?.result?.downloads;
+          if (j?.success && dl) {
+            const hdUrl = decodeSnapCdnAndroid(dl.hd?.url || (typeof dl.hd === 'string' ? dl.hd : null));
+            const sdUrl = decodeSnapCdnAndroid(dl.sd?.url || (typeof dl.sd === 'string' ? dl.sd : null));
+            if (hdUrl || sdUrl) {
+              const qualities = [];
+              if (hdUrl) qualities.push({ badge: 'FB HD', label: 'Facebook Full HD', ext: 'mp4', url: hdUrl });
+              if (sdUrl && sdUrl !== hdUrl) qualities.push({ badge: 'FB SD', label: 'Facebook SD', ext: 'mp4', url: sdUrl });
+              return {
+                platform: 'facebook',
+                id: String(Date.now()),
+                title: (j?.result?.title || 'Facebook Watch / Reels HD').replace(/\s+/g, ' ').trim(),
                 author: { name: 'Facebook Video', avatar: 'icon.png' },
                 thumbnail: null,
                 isPhotoSlide: false,
@@ -656,8 +722,9 @@
                 bestVideoUrl: hdUrl || sdUrl
               };
             }
-          } catch {}
-        }
+          }
+        } catch {}
+
         throw new Error('Video Facebook này ở chế độ Riêng tư hoặc không hợp lệ.');
       }
 

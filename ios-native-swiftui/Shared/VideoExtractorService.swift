@@ -184,6 +184,10 @@ public final class VideoExtractorService {
         req1.setValue(desktopUA, forHTTPHeaderField: "User-Agent")
         req1.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         req1.setValue("vi-VN,vi;q=0.9,en-US;q=0.8", forHTTPHeaderField: "Accept-Language")
+        req1.setValue("document", forHTTPHeaderField: "Sec-Fetch-Dest")
+        req1.setValue("navigate", forHTTPHeaderField: "Sec-Fetch-Mode")
+        req1.setValue("none", forHTTPHeaderField: "Sec-Fetch-Site")
+        req1.setValue("1", forHTTPHeaderField: "Upgrade-Insecure-Requests")
 
         var resolvedUrlString = url
         if let (data1, response1) = try? await URLSession.shared.data(for: req1),

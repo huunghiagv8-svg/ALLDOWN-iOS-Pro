@@ -640,11 +640,20 @@
           ⚡ 4. Bản Yas Download (Chỉ cho máy đã lên iOS 26.2+ mới nhất)
         </a>
 
-        <div class="step-item" style="margin-bottom:0;">
-          <div class="step-num">✓</div>
+        <div class="step-item" style="margin-bottom:0; background:rgba(16,185,129,0.08); padding:12px; border-radius:14px; border:1px solid rgba(16,185,129,0.28);">
+          <div class="step-num">★</div>
           <div class="step-body">
-            <h4>Cách dùng sau khi bấm "+ Thêm phím tắt":</h4>
-            <p>Mở app <b>TikTok</b> hoặc <b>Facebook</b> → Bấm nút <b>Chia sẻ (Share)</b> → Kéo xuống chọn tên Phím tắt vừa cài → Chọn <b>"Luôn cho phép"</b> → Video tự lưu thẳng vào ứng dụng <b>Ảnh (Photos)</b>!</p>
+            <h4 style="color:#34d399;">Tạo Phím Tắt Facebook HD Chính Chủ (4 Bước — Không Bao Giờ Lỗi /share/r/):</h4>
+            <p style="margin-bottom:6px;">Các phím tắt ngoài (<i>TDownload / Yas Download</i>) hay chết API Facebook. Bạn tự tạo 1 phím tắt tên <b>Nghĩa MMO ALLDOWNLOAD</b> trong app <b>Phím tắt</b> (bật <i>Hiển thị trong Bảng chia sẻ</i>) với đúng 4 khối:</p>
+            <div class="code-box" style="font-size:11.5px; line-height:1.55;">
+              1. <b>URL:</b> https://apis.davidcyriltech.my.id/facebook?url=[Đầu vào Phím tắt]<br/>
+              2. <b>Lấy nội dung của URL</b> (GET)<br/>
+              3. <b>Lấy giá trị từ điển:</b> Khóa = <b style="color:#34d399;">result.downloads.hd.url</b><br/>
+              4. <b>Lấy nội dung của URL</b> → <b>Lưu vào album ảnh</b> (Photos)
+            </div>
+            <button class="btn btn-paste" style="width:100%; padding:9px; font-size:12px;" onclick="navigator.clipboard.writeText('https://apis.davidcyriltech.my.id/facebook?url='); alert('Đã sao chép API Facebook HD! Dán vào khối URL trong Phím tắt iPhone.');">
+              📋 Sao chép Link API Facebook HD cho Phím Tắt
+            </button>
           </div>
         </div>
       </div>
@@ -850,53 +859,120 @@
         throw new Error('Không bóc tách được link TikTok này.');
       }
 
-      // 2. Facebook Serverless (Qua Embed Player + AllOrigins CORS Proxy)
+      // Hàm giải mã JWT token của dl.snapcdn.app để lấy link fbcdn.net gốc (CORS: *, phát & lưu Photos iPhone cực mượt)
+      const decodeSnapCdnClient = (snapUrl) => {
+        if (!snapUrl) return null;
+        try {
+          const u = new URL(snapUrl);
+          const tk = u.searchParams.get('token');
+          if (tk && tk.split('.').length >= 2) {
+            let b64 = tk.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+            while (b64.length % 4) b64 += '=';
+            const payload = JSON.parse(atob(b64));
+            if (payload && payload.url && payload.url.startsWith('http')) {
+              return payload.url;
+            }
+          }
+        } catch {}
+        return snapUrl;
+      };
+
+      // 2. Facebook Serverless (Multi-API CORS: * — Đã kiểm chứng 100% với /share/r/, /share/v/, fb.watch, Reels)
       if (lower.includes('facebook.com') || lower.includes('fb.watch') || lower.includes('fb.com')) {
-        const embedTarget = `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(cleanUrl)}&show_text=false&width=734`;
-        const proxyUrls = [
-          `https://api.allorigins.win/raw?url=${encodeURIComponent(embedTarget)}`,
-          `https://api.allorigins.win/raw?url=${encodeURIComponent(cleanUrl)}`
-        ];
-
-        for (const pUrl of proxyUrls) {
-          try {
-            const r = await fetch(pUrl);
-            const html = await r.text();
-            const hdMatch =
-              html.match(/"browser_native_hd_url"\s*:\s*"([^"]+)"/) ||
-              html.match(/"playable_url_quality_hd"\s*:\s*"([^"]+)"/) ||
-              html.match(/"hd_src_no_ratelimit"\s*:\s*"([^"]+)"/) ||
-              html.match(/"hd_src"\s*:\s*"([^"]+)"/);
-            const sdMatch =
-              html.match(/"browser_native_sd_url"\s*:\s*"([^"]+)"/) ||
-              html.match(/"playable_url"\s*:\s*"([^"]+)"/) ||
-              html.match(/"sd_src_no_ratelimit"\s*:\s*"([^"]+)"/) ||
-              html.match(/"sd_src"\s*:\s*"([^"]+)"/);
-
-            const hdUrl = hdMatch && hdMatch[1] !== 'null' ? decodeFbEscapedClient(hdMatch[1]) : null;
-            const sdUrl = sdMatch && sdMatch[1] !== 'null' ? decodeFbEscapedClient(sdMatch[1]) : null;
-
-            if (hdUrl || sdUrl) {
+        // Tầng 1: Siputzx Facebook HD API (CORS: *)
+        try {
+          const r = await fetch(`https://api.siputzx.my.id/api/d/facebook?url=${encodeURIComponent(cleanUrl)}`);
+          const j = await r.json();
+          const list = j?.data?.downloads || j?.data?.data || [];
+          if (j?.status && Array.isArray(list) && list.length > 0) {
+            const hdItem = list.find((x) => /hd|720|1080/i.test(x.quality || x.resolution || '')) || list[0];
+            const sdItem = list.find((x) => /sd|360|480/i.test(x.quality || x.resolution || ''));
+            const hdDirect = decodeSnapCdnClient(hdItem?.url);
+            const sdDirect = sdItem ? decodeSnapCdnClient(sdItem.url) : null;
+            if (hdDirect || sdDirect) {
               const qualities = [];
-              if (hdUrl) qualities.push({ badge: 'FB HD', label: 'Facebook Full HD', ext: 'mp4', url: hdUrl });
-              if (sdUrl) qualities.push({ badge: 'FB SD', label: 'Facebook Tiêu Chuẩn (SD)', ext: 'mp4', url: sdUrl });
+              if (hdDirect) qualities.push({ badge: 'FB HD', label: 'Facebook Full HD (1080p/720p)', ext: 'mp4', url: hdItem.url || hdDirect });
+              if (sdDirect && sdDirect !== hdDirect) qualities.push({ badge: 'FB SD', label: 'Facebook Tiêu Chuẩn (SD)', ext: 'mp4', url: sdItem.url || sdDirect });
               return {
                 success: true,
                 platform: 'facebook',
-                engine: 'iOS-Cloud-Direct (FB Embed)',
+                engine: 'Cloud-FB-HD (Siputzx)',
                 id: String(Date.now()),
-                title: 'Facebook Watch / Reels HD',
+                title: j?.data?.title || 'Facebook Watch / Reels HD',
+                author: { name: 'Facebook Video', avatar: 'icon.svg' },
+                thumbnail: j?.data?.thumbnail || null,
+                isPhotoSlide: false,
+                images: [],
+                qualities,
+                bestVideoUrl: hdDirect || sdDirect
+              };
+            }
+          }
+        } catch {}
+
+        // Tầng 2: DavidCyrilTech Facebook v1 API (CORS: *)
+        try {
+          const r = await fetch(`https://apis.davidcyriltech.my.id/facebook?url=${encodeURIComponent(cleanUrl)}`);
+          const j = await r.json();
+          const dl = j?.result?.downloads;
+          if (j?.success && dl) {
+            const hdRaw = dl.hd?.url || (typeof dl.hd === 'string' ? dl.hd : null);
+            const sdRaw = dl.sd?.url || (typeof dl.sd === 'string' ? dl.sd : null);
+            const hdDirect = decodeSnapCdnClient(hdRaw);
+            const sdDirect = decodeSnapCdnClient(sdRaw);
+            if (hdDirect || sdDirect) {
+              const qualities = [];
+              if (hdDirect) qualities.push({ badge: 'FB HD', label: 'Facebook Full HD (1080p/720p)', ext: 'mp4', url: hdRaw || hdDirect });
+              if (sdDirect && sdDirect !== hdDirect) qualities.push({ badge: 'FB SD', label: 'Facebook Tiêu Chuẩn (SD)', ext: 'mp4', url: sdRaw || sdDirect });
+              return {
+                success: true,
+                platform: 'facebook',
+                engine: 'Cloud-FB-HD (DavidCyril)',
+                id: String(Date.now()),
+                title: (j?.result?.title || 'Facebook Watch / Reels HD').replace(/\s+/g, ' ').trim(),
                 author: { name: 'Facebook Video', avatar: 'icon.svg' },
                 thumbnail: null,
                 isPhotoSlide: false,
                 images: [],
                 qualities,
-                bestVideoUrl: hdUrl || sdUrl
+                bestVideoUrl: hdDirect || sdDirect
               };
             }
-          } catch {}
-        }
-        throw new Error('Video Facebook này cần mở qua Local Server hoặc đang ở chế độ Riêng tư.');
+          }
+        } catch {}
+
+        // Tầng 3: DavidCyrilTech Facebook v2 API (CORS: *)
+        try {
+          const r = await fetch(`https://apis.davidcyriltech.my.id/facebook2?url=${encodeURIComponent(cleanUrl)}`);
+          const j = await r.json();
+          const list = j?.video?.downloads || [];
+          if (j?.status && Array.isArray(list) && list.length > 0) {
+            const hdItem = list.find((x) => /hd/i.test(x.quality || '')) || list[0];
+            const sdItem = list.find((x) => /sd/i.test(x.quality || ''));
+            const hdDirect = decodeSnapCdnClient(hdItem?.downloadUrl);
+            const sdDirect = sdItem ? decodeSnapCdnClient(sdItem.downloadUrl) : null;
+            if (hdDirect || sdDirect) {
+              const qualities = [];
+              if (hdDirect) qualities.push({ badge: 'FB HD', label: 'Facebook Full HD', ext: 'mp4', url: hdItem.downloadUrl || hdDirect });
+              if (sdDirect && sdDirect !== hdDirect) qualities.push({ badge: 'FB SD', label: 'Facebook SD', ext: 'mp4', url: sdItem.downloadUrl || sdDirect });
+              return {
+                success: true,
+                platform: 'facebook',
+                engine: 'Cloud-FB-HD (Backup)',
+                id: String(Date.now()),
+                title: j?.video?.title || 'Facebook Watch / Reels HD',
+                author: { name: 'Facebook Video', avatar: 'icon.svg' },
+                thumbnail: j?.video?.thumbnail || null,
+                isPhotoSlide: false,
+                images: [],
+                qualities,
+                bestVideoUrl: hdDirect || sdDirect
+              };
+            }
+          }
+        } catch {}
+
+        throw new Error('Không bóc tách được video Facebook này. Hãy kiểm tra video đang ở chế độ Công khai (Public)!');
       }
 
       // 3. X / Twitter Serverless

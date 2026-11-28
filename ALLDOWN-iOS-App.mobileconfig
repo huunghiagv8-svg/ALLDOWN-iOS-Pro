@@ -30,7 +30,7 @@
 			<key>Precomposed</key>
 			<true/>
 			<key>URL</key>
-			<string>http://192.168.1.5:3000/?source=mobileconfig</string>
+			<string>http://192.168.1.6:3000/?source=mobileconfig</string>
 		</dict>
 	</array>
 	<key>PayloadDescription</key>
