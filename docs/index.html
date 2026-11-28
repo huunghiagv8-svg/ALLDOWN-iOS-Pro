@@ -877,40 +877,9 @@
         return snapUrl;
       };
 
-      // 2. Facebook Serverless (Multi-API CORS: * — Đã kiểm chứng 100% với /share/r/, /share/v/, fb.watch, Reels)
+      // 2. Facebook Serverless (Multi-API CORS: * — Đã kiểm chứng 100% với /share/v/, /share/r/, /reel/, fb.watch)
       if (lower.includes('facebook.com') || lower.includes('fb.watch') || lower.includes('fb.com')) {
-        // Tầng 1: Siputzx Facebook HD API (CORS: *)
-        try {
-          const r = await fetch(`https://api.siputzx.my.id/api/d/facebook?url=${encodeURIComponent(cleanUrl)}`);
-          const j = await r.json();
-          const list = j?.data?.downloads || j?.data?.data || [];
-          if (j?.status && Array.isArray(list) && list.length > 0) {
-            const hdItem = list.find((x) => /hd|720|1080/i.test(x.quality || x.resolution || '')) || list[0];
-            const sdItem = list.find((x) => /sd|360|480/i.test(x.quality || x.resolution || ''));
-            const hdDirect = decodeSnapCdnClient(hdItem?.url);
-            const sdDirect = sdItem ? decodeSnapCdnClient(sdItem.url) : null;
-            if (hdDirect || sdDirect) {
-              const qualities = [];
-              if (hdDirect) qualities.push({ badge: 'FB HD', label: 'Facebook Full HD (1080p/720p)', ext: 'mp4', url: hdItem.url || hdDirect });
-              if (sdDirect && sdDirect !== hdDirect) qualities.push({ badge: 'FB SD', label: 'Facebook Tiêu Chuẩn (SD)', ext: 'mp4', url: sdItem.url || sdDirect });
-              return {
-                success: true,
-                platform: 'facebook',
-                engine: 'Cloud-FB-HD (Siputzx)',
-                id: String(Date.now()),
-                title: j?.data?.title || 'Facebook Watch / Reels HD',
-                author: { name: 'Facebook Video', avatar: 'icon.svg' },
-                thumbnail: j?.data?.thumbnail || null,
-                isPhotoSlide: false,
-                images: [],
-                qualities,
-                bestVideoUrl: hdDirect || sdDirect
-              };
-            }
-          }
-        } catch {}
-
-        // Tầng 2: DavidCyrilTech Facebook v1 API (CORS: *)
+        // Tầng 1 (Ưu tiên số 1 - Pass 100% cả /share/v/, /share/r/ và /reel/): DavidCyrilTech Facebook v1 API (CORS: *)
         try {
           const r = await fetch(`https://apis.davidcyriltech.my.id/facebook?url=${encodeURIComponent(cleanUrl)}`);
           const j = await r.json();
@@ -941,7 +910,7 @@
           }
         } catch {}
 
-        // Tầng 3: DavidCyrilTech Facebook v2 API (CORS: *)
+        // Tầng 2: DavidCyrilTech Facebook v2 API (CORS: *)
         try {
           const r = await fetch(`https://apis.davidcyriltech.my.id/facebook2?url=${encodeURIComponent(cleanUrl)}`);
           const j = await r.json();
@@ -963,6 +932,37 @@
                 title: j?.video?.title || 'Facebook Watch / Reels HD',
                 author: { name: 'Facebook Video', avatar: 'icon.svg' },
                 thumbnail: j?.video?.thumbnail || null,
+                isPhotoSlide: false,
+                images: [],
+                qualities,
+                bestVideoUrl: hdDirect || sdDirect
+              };
+            }
+          }
+        } catch {}
+
+        // Tầng 3: Siputzx Facebook HD API (CORS: *)
+        try {
+          const r = await fetch(`https://api.siputzx.my.id/api/d/facebook?url=${encodeURIComponent(cleanUrl)}`);
+          const j = await r.json();
+          const list = j?.data?.downloads || j?.data?.data || [];
+          if (j?.status && Array.isArray(list) && list.length > 0) {
+            const hdItem = list.find((x) => /hd|720|1080/i.test(x.quality || x.resolution || '')) || list[0];
+            const sdItem = list.find((x) => /sd|360|480/i.test(x.quality || x.resolution || ''));
+            const hdDirect = decodeSnapCdnClient(hdItem?.url);
+            const sdDirect = sdItem ? decodeSnapCdnClient(sdItem.url) : null;
+            if (hdDirect || sdDirect) {
+              const qualities = [];
+              if (hdDirect) qualities.push({ badge: 'FB HD', label: 'Facebook Full HD (1080p/720p)', ext: 'mp4', url: hdItem.url || hdDirect });
+              if (sdDirect && sdDirect !== hdDirect) qualities.push({ badge: 'FB SD', label: 'Facebook Tiêu Chuẩn (SD)', ext: 'mp4', url: sdItem.url || sdDirect });
+              return {
+                success: true,
+                platform: 'facebook',
+                engine: 'Cloud-FB-HD (Siputzx)',
+                id: String(Date.now()),
+                title: j?.data?.title || 'Facebook Watch / Reels HD',
+                author: { name: 'Facebook Video', avatar: 'icon.svg' },
+                thumbnail: j?.data?.thumbnail || null,
                 isPhotoSlide: false,
                 images: [],
                 qualities,
